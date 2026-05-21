@@ -5,30 +5,25 @@ import re
 from difflib import get_close_matches
 import io
 
-# 1. ตั้งค่าหน้าเพจเว็บแอป
-st.set_page_config(page_title="TwinPetShop - ระบบจัดการสต็อก", page_icon="🐾", layout="centered")
+st.set_page_config(page_title="PN AGRO TRADE - ระบบจัดการสต็อก", page_icon="🐾", layout="centered")
 
-st.title("🐾 TwinPetShop Auto-Billing")
+st.title("🐾 PN AGRO TRADE Auto-Billing")
 st.markdown("อัปโหลดไฟล์ยอดขายและสต็อกเพื่อตัดสต็อกและสร้างบิลนำเข้า SilomPOS อัตโนมัติ")
 
-# 2. สร้างกล่องอัปโหลดไฟล์ที่หน้าเว็บ
 col1, col2 = st.columns(2)
 with col1:
     sales_file = st.file_uploader("📂 อัปโหลดไฟล์ 'ยอดขาย' (CSV/XLSX)", type=['csv', 'xlsx'])
 with col2:
     stock_file = st.file_uploader("📂 อัปโหลดไฟล์ 'สต็อก' (CSV/XLSX)", type=['csv', 'xlsx'])
 
-# ฟังก์ชันอ่านไฟล์
 def load_data(file, skip):
     if file.name.endswith('.csv'): return pd.read_csv(file, skiprows=skip)
     else: return pd.read_excel(file, skiprows=skip)
 
-# 3. ปุ่มกดเริ่มทำงาน
 if sales_file and stock_file:
     if st.button("🚀 เริ่มประมวลผลข้อมูล", use_container_width=True, type="primary"):
         with st.spinner('กำลังคำนวณและตัดสต็อก... โปรดรอสักครู่'):
             
-            # --- วางโค้ดตรรกะทั้งหมดที่เราจูนกันไว้ตรงนี้ ---
             sales_df = load_data(sales_file, 7)
             stock_df = load_data(stock_file, 1)
 
@@ -104,7 +99,6 @@ if sales_file and stock_file:
             df_cut = pd.DataFrame(cut_records)
             columns_part1 = ['รหัสสินค้าในระบบ (ยึดสต็อกเป็นหลัก)', 'ชื่อสินค้า (สต็อก)', 'หมวดหมู่ (ยอดขาย)', 'จำนวนพร้อมขาย (สต็อก)', 'ยอดขาย (คอลัมน์ จำนวน จากยอดขาย)', 'ราคา/หน่วย (ยอดขาย)', 'รายการต้นทุน (ยอดขาย)']
 
-            # เตรียม Buffer สำหรับเก็บไฟล์ Excel บน RAM เพื่อดาวน์โหลด
             buffer_comp = io.BytesIO()
             with pd.ExcelWriter(buffer_comp, engine='xlsxwriter') as writer:
                 if not df_matched.empty: df_matched[columns_part1].to_excel(writer, sheet_name='Sheet1', index=False)
@@ -125,7 +119,9 @@ if sales_file and stock_file:
                 idx_status, idx_wh_code, idx_wh_name = sub_header.index('สถานะ(รอ,สำเร็จ)'), sub_header.index('รหัสคลัง/สาขา'), sub_header.index('ชื่อคลัง/สาขา')
                 idx_item_code, idx_item_name, idx_qty, idx_price = sub_header.index('รหัสสินค้า'), sub_header.index('ชื่อสินค้า'), sub_header.index('จำนวน'), sub_header.index('ราคาต่อหน่วย')
 
-                for i, row in df_final.iterrows():
+                is_first_row = True # ใช้ตัวแปรเช็คบรรทัดแรกแทน Index
+
+                for _, row in df_final.iterrows():
                     is_pack = row.get('Is_Pack', False)
                     item_code = row['รหัสสินค้าในระบบ (ยึดสต็อกเป็นหลัก)']
                     item_name = row['ชื่อสินค้า (สต็อก)']
@@ -146,11 +142,23 @@ if sales_file and stock_file:
                     unit_price = total_cost / final_qty if final_qty > 0 else 0
                     
                     new_row = [''] * 42
-                    if i == 0:
-                        new_row[idx_no], new_row[idx_cus_id], new_row[idx_cus_name] = 'Auto', 'TWP001-S', 'ลูกค้าขายส่งอาหารสัตว์เลี้ยง'
-                        new_row[idx_sale_ch], new_row[idx_status], new_row[idx_wh_code], new_row[idx_wh_name] = 'หน้าร้าน', 'รอ', 'W0002', 'TWINPETSHOP'
+                    
+                    # ถ้าเป็นสินค้าตัวแรกที่ถูกเพิ่มลงไปในบิล ให้กรอก Header ข้อมูลลูกค้า
+                    if is_first_row:
+                        new_row[idx_no] = 'Auto'
+                        new_row[idx_cus_id] = 'TWP001-S'
+                        new_row[idx_cus_name] = 'ลูกค้าขายส่งอาหารสัตว์เลี้ยง'
+                        new_row[idx_sale_ch] = 'หน้าร้าน'
+                        new_row[idx_status] = 'รอ'
+                        new_row[idx_wh_code] = 'W0002'
+                        new_row[idx_wh_name] = 'TWINPETSHOP'
+                        is_first_row = False # ปิดสวิตช์ เพื่อให้บรรทัดต่อไปว่างเปล่า
                         
-                    new_row[idx_item_code], new_row[idx_item_name], new_row[idx_qty], new_row[idx_price] = item_code, item_name, final_qty, unit_price
+                    new_row[idx_item_code] = item_code
+                    new_row[idx_item_name] = item_name
+                    new_row[idx_qty] = final_qty
+                    new_row[idx_price] = unit_price
+                    
                     export_rows.append(new_row)
 
             buffer_order = io.BytesIO()
@@ -159,7 +167,6 @@ if sales_file and stock_file:
 
             st.success('✅ ประมวลผลสำเร็จเรียบร้อยแล้ว!')
             
-            # ปุ่มดาวน์โหลดไฟล์บนหน้าเว็บ
             col_dl1, col_dl2 = st.columns(2)
             with col_dl1:
                 st.download_button(
